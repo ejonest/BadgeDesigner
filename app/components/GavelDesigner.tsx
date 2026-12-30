@@ -1437,7 +1437,8 @@ export default function GavelDesigner({
     soundBlockShape: effectiveSoundBlockShape,
   });
   const currentSelectionOutOfStock =
-    storeProduct !== null && !currentVariantInStock;
+    (isStand && !isGavelStandOffered(gavelStyle)) ||
+    (storeProduct !== null && !currentVariantInStock);
   const soundBlockArtLines = useMemo(
     () => resolvedSoundBlockLines(soundBlockLines, lines),
     [lines, soundBlockLines],
@@ -1616,6 +1617,7 @@ export default function GavelDesigner({
           }),
       )
     : null;
+  const standSoldOut = standWoods !== null && standWoods.length === 0;
   const selectableWoods = GAVEL_STYLES.filter(
     (s) => woodAvailability(s.id) === "ok",
   );
@@ -3493,6 +3495,12 @@ export default function GavelDesigner({
   }
 
   async function onContinue() {
+    if (currentSelectionOutOfStock) {
+      setError(
+        "That configuration is currently out of stock. Choose another available option.",
+      );
+      return;
+    }
     const next = sequence[Math.min(sequence.length - 1, stepIndex + 1)];
     if (step === "design") {
       if (bulkMode && bulkRows.length === 0) {
@@ -3711,6 +3719,7 @@ export default function GavelDesigner({
         setStoreProduct(latestProduct);
         setCatalogByType((prev) => ({ ...prev, [productType]: latestProduct }));
         if (
+          (isStand && !isGavelStandOffered(gavelStyle)) ||
           !isGavelVariantInStock(latestProduct, {
             productType,
             styleId: gavelStyle,
@@ -3847,7 +3856,10 @@ export default function GavelDesigner({
           soundBlock: isStand ? ("none" as const) : soundBlock,
           soundBlockShape: effectiveSoundBlockShape,
         };
-        if (!isGavelVariantInStock(latestProduct, selection)) {
+        if (
+          (isStand && !isGavelStandOffered(gavelStyle)) ||
+          !isGavelVariantInStock(latestProduct, selection)
+        ) {
           throw new Error(
             "That configuration just went out of stock. Choose another available option.",
           );
@@ -4340,7 +4352,10 @@ export default function GavelDesigner({
                   ? "done"
                   : "todo";
             const reachable =
-              !skipped && visited.includes(id) && id !== "done";
+              !skipped &&
+              visited.includes(id) &&
+              id !== "done" &&
+              !(currentSelectionOutOfStock && i > activeIdx);
             return (
               <div
                 className={`gf-stepper-step${skipped ? " is-skipped" : ""}`}
@@ -4415,12 +4430,17 @@ export default function GavelDesigner({
               {step === "product" ? (
                 <>
                   <div className="gf-toggle-row">
-                    {GAVEL_PRODUCT_TYPE_OPTIONS.map((p) => (
+                    {GAVEL_PRODUCT_TYPE_OPTIONS.map((p) => {
+                      const productUnavailable =
+                        p.id === "stand" && standSoldOut;
+                      return (
                       <button
                         key={p.id}
                         type="button"
                         className={`gf-toggle-card ${productType === p.id ? "is-selected" : ""}`}
+                        disabled={productUnavailable}
                         onClick={() => {
+                          if (productUnavailable) return;
                           setProductType(p.id);
                           if (p.id === "stand") {
                             setSoundBlock("none");
@@ -4449,7 +4469,8 @@ export default function GavelDesigner({
                           </span>
                         ) : null}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div className="gf-sub-section">
@@ -6307,10 +6328,10 @@ export default function GavelDesigner({
                     type="button"
                     className="gf-nav-primary"
                     disabled={
-                      step === "design" &&
-                      (designChoice === null ||
-                        (bulkMode &&
-                          (busy || !designReady || currentSelectionOutOfStock)))
+                      currentSelectionOutOfStock ||
+                      (step === "design" &&
+                        (designChoice === null ||
+                          (bulkMode && (busy || !designReady))))
                     }
                     aria-describedby={
                       showBulkCartBlocker ? "gf-cart-blocker" : undefined
